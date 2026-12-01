@@ -52,9 +52,9 @@ def main(config):
     # Print shape of the raw embeddings
     print(f"Raw embeddings shape: {raw_embs_np.shape}")
 
-    # Global average pooling over the spatial dimensions
+    # Average over the 8 latent channels (axis 1); the spatial grid is kept
     # Input:  [N, 8, 20, 22, 26]
-    # Output: [N, 8]
+    # Output: [N, 20, 22, 26] -> flattened below to [N, 11440]
     raw_embs_np = raw_embs_np.mean(axis=(1))
 
     print(f"Embedding matrix shape after global average pooling: {raw_embs_np.shape}")

@@ -149,3 +149,86 @@ class MPRCLoss(nn.Module):
         loss = L_hp.mean() + self.lambda_sn * L_sn.mean() + self.lambda_hn * L_hn.mean()
         return loss
 
+
+class MultiSimilarityLoss(nn.Module):
+    """
+    Multi-Similarity loss (Wang, Han, Huang, Dong, Scott, CVPR 2019; arXiv:1904.06627, Eqs. 11, 12, 15).
+
+    Binary labels only (same label = positive). Cosine similarity on L2-normalized embeddings.
+    Pair mining: a negative is kept if S_ik > min_{pos} S_ij - epsilon; a positive is kept if
+    S_ij < max_{neg} S_ik + epsilon. Loss averaged over all anchors of the batch (1/m).
+    Defaults are the values used in the paper (alpha=2, beta=50, lambda=1, epsilon=0.1).
+    vae_feats is accepted for interface compatibility with MPRCLoss and ignored.
+    """
+
+    def __init__(self, alpha: float = 2.0, beta: float = 50.0, base: float = 1.0, epsilon: float = 0.1):
+        super().__init__()
+        self.alpha, self.beta, self.base, self.epsilon = alpha, beta, base, epsilon
+
+    def forward(self, feats: Tensor, vae_feats: Tensor, labels: Tensor) -> Tensor:
+        feats = F.normalize(feats.float(), dim=-1)
+        sim = feats @ feats.T
+        B = feats.size(0)
+        same = labels[:, None] == labels[None, :]
+        not_self = ~torch.eye(B, dtype=torch.bool, device=feats.device)
+        pos_mask, neg_mask = same & not_self, ~same
+
+        big = torch.finfo(sim.dtype).max
+        with torch.no_grad():
+            min_pos = sim.masked_fill(~pos_mask, big).min(dim=1).values      # +big if no positive
+            max_neg = sim.masked_fill(~neg_mask, -big).max(dim=1).values     # -big if no negative
+        neg_keep = neg_mask & (sim > (min_pos - self.epsilon)[:, None])
+        pos_keep = pos_mask & (sim < (max_neg + self.epsilon)[:, None])
+
+        # log(1 + sum exp(x)) computed stably as logsumexp over [0, x_k for kept k]
+        zeros = torch.zeros(B, 1, device=feats.device, dtype=sim.dtype)
+        pos_term = torch.logsumexp(torch.cat([zeros, (-self.alpha * (sim - self.base)).masked_fill(~pos_keep, -big)], dim=1), dim=1) / self.alpha
+        neg_term = torch.logsumexp(torch.cat([zeros, (self.beta * (sim - self.base)).masked_fill(~neg_keep, -big)], dim=1), dim=1) / self.beta
+        return (pos_term + neg_term).mean()
+
+
+class RankedListLoss(nn.Module):
+    """
+    Ranked List Loss (Wang, Hua, Kodirov, Robertson; arXiv:1903.03238, Eqs. 8-14), with uniform weighting of
+    positives (T_p = 0, as in RLL-Simpler) and exponential weighting of negatives w = exp(T_n (alpha - d)).
+
+    Binary labels only. Euclidean distances between L2-normalized embeddings.
+    Non-trivial positives: d > alpha - m; non-trivial negatives: d < alpha.
+    Per query: (1 - lam) * L_P + lam * L_N, with L_P the mean hinge over non-trivial positives and L_N the
+    weight-normalized hinge over non-trivial negatives; averaged over all queries of the batch.
+    Defaults are the values of the paper's ablation study (alpha=1.2, m=0.4, T_n=10) and lam=0.5.
+    Negative weights are treated as constants (no gradient through w).
+    vae_feats is accepted for interface compatibility with MPRCLoss and ignored.
+    """
+
+    def __init__(self, alpha: float = 1.2, margin: float = 0.4, t_n: float = 10.0, lam: float = 0.5):
+        super().__init__()
+        self.alpha, self.margin, self.t_n, self.lam = alpha, margin, t_n, lam
+
+    def forward(self, feats: Tensor, vae_feats: Tensor, labels: Tensor) -> Tensor:
+        feats = F.normalize(feats.float(), dim=-1)
+        B = feats.size(0)
+        # Euclidean distance on unit vectors: d^2 = 2 - 2 cos (clamped for a stable sqrt)
+        dist = (2.0 - 2.0 * (feats @ feats.T)).clamp(min=1e-12).sqrt()
+        same = labels[:, None] == labels[None, :]
+        not_self = ~torch.eye(B, dtype=torch.bool, device=feats.device)
+        pos_mask, neg_mask = same & not_self, ~same
+
+        pos_keep = pos_mask & (dist > self.alpha - self.margin)
+        neg_keep = neg_mask & (dist < self.alpha)
+
+        pos_hinge = (dist - (self.alpha - self.margin)).clamp(min=0) * pos_keep
+        n_pos = pos_keep.sum(dim=1)
+        L_P = torch.where(n_pos > 0, pos_hinge.sum(dim=1) / n_pos.clamp(min=1), torch.zeros_like(n_pos, dtype=dist.dtype))
+
+        neg_hinge = (self.alpha - dist).clamp(min=0) * neg_keep
+        with torch.no_grad():
+            w = torch.exp(self.t_n * (self.alpha - dist)) * neg_keep
+            w_sum = w.sum(dim=1)
+        L_N = torch.where(w_sum > 0, (w * neg_hinge).sum(dim=1) / w_sum.clamp(min=1e-12), torch.zeros_like(w_sum))
+
+        return ((1.0 - self.lam) * L_P + self.lam * L_N).mean()
+
+
+LOSSES = {"mprcl": MPRCLoss, "ms": MultiSimilarityLoss, "rll": RankedListLoss}
+

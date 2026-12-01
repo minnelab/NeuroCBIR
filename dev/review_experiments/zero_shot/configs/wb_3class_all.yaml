@@ -1,0 +1,13 @@
+# Rerun with the NaN fix in scripts/evaluate_retrieval_disease.py (review round 1). Same inputs as the original run.
+dataset:
+  metadata_path: "/path/to/combined_metadata.csv"
+  whole_brain_emb_path: "data/data_private/whole_brain_all1/eval__d_32__ahn_02__lsn_02__asn_02__pn_005/projected_embeddings.parquet"
+  region_brain_emb_path: ""
+  labels_path: "data/labels.csv"
+  bb_path: "data/bounding_boxes.csv"
+experiment:
+
+  region_names: ["whole_brain"]
+  disease: ["AD", "MCI", "CN"]
+  top_k_list: [1, 5, 10, 50, 100, 500, 1000, 5000]
+  output_json: "../review_experiments/zero_shot/results/wb_3class_all.json"

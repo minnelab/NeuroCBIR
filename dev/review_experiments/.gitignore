@@ -1,0 +1,9 @@
+# Only code and configuration files are tracked in this folder; inputs and outputs stay local.
+*
+!*/
+!*.py
+!*.sh
+!*.sbatch
+!*.yaml
+!README.md
+!.gitignore

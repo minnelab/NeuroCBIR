@@ -49,3 +49,7 @@ tmp/
 **/.keras/
 
 *.out
+
+CLAUDE.md
+docs/
+clinical_analysis/

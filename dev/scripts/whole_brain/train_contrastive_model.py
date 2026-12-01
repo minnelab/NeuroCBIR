@@ -14,7 +14,7 @@ from monai.utils import set_determinism
 
 from dev.utils import load_config_from_path
 from dev.model.contrastive_model import ContrastiveModel
-from dev.model.losses import MPRCLoss
+from dev.model.losses import LOSSES
 from dev.training import AverageLoss
 from dev.preprocessing import EmbBatchedDataset, get_balanced_batch
 
@@ -33,6 +33,10 @@ def load_config(config_path):
         return json.load(f)
 
 def create_encoder(config):
+    # "identity": inputs are precomputed pooled feature vectors stored as [D, 1, 1, 1]
+    # (e.g. frozen pretrained backbones); only the projector is trained.
+    if config.get("encoder_type", "monai") == "identity":
+        return torch.nn.Identity()
     encoder_params = config["encoder_params"]
     return Encoder(**encoder_params).to(config["device"])
 
@@ -78,7 +82,8 @@ def main(config):
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["lr"])
     grad_scaler = GradScaler()
     avgloss = AverageLoss()
-    cont_loss_fn = MPRCLoss(**config["loss_params"])
+    # "mprcl" (default, NeuroCBIR), "ms" (Multi-Similarity) or "rll" (Ranked List Loss); see dev/model/losses.py
+    cont_loss_fn = LOSSES[config.get("loss_type", "mprcl")](**config["loss_params"])
 
     # Resume trainig
     resume_path = config["resume_path"]

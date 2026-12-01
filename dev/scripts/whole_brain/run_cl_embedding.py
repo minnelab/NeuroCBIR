@@ -14,6 +14,10 @@ from dev.utils import load_config_from_path
 from dev.preprocessing import EmbBatchedDataset, SequentialBatchIterator
 
 def create_encoder(config, device):
+    # "identity": inputs are precomputed pooled feature vectors stored as [D, 1, 1, 1]
+    # (e.g. frozen pretrained backbones); only the projector is trained.
+    if config.get("encoder_type", "monai") == "identity":
+        return torch.nn.Identity()
     encoder_params = config["encoder_params"]
     return Encoder(**encoder_params).to(device)
 

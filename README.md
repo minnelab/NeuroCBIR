@@ -60,7 +60,7 @@ deploy/data/
 Clone the repository and prepare the environment:
 
 ```bash
-git clone https://github.com/feniede/NeuroCBIR.git
+git clone https://github.com/minnelab/NeuroCBIR.git
 cd NeuroCBIR
 chmod +x setup.sh
 chmod +x run_neurocbir.sh
